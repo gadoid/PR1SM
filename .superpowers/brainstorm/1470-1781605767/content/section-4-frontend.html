@@ -1,0 +1,207 @@
+<h2>Section 4 · 前端集成</h2>
+<p class="subtitle"><code>chat.js</code> + <code>ai-settings.js</code> · 与现有 app.js 的接线 · 视觉/键盘</p>
+
+<div class="section">
+  <h3>📁 新增前端文件</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monospace;font-size:12px;line-height:1.6;background:#f8f9fa;padding:16px;border-radius:6px;color:#1f2937;margin:0;">
+D:\DD\PR1SM\prism\static\
+├── (已有)
+│   ├── index.html         ← 改:挂载 #chat-panel 容器
+│   ├── app.js             ← 改:增加 ~30 行(chat 钩子 + 字段高亮)
+│   └── style.css          ← 改:增加 ~80 行(.chat-panel / .llm-flash / .ai-modal)
+└── (新增)
+    ├── chat.js            · 侧边聊天面板 · SSE 消费 · 工具日志 · 输入/取消
+    └── ai-settings.js     · Settings 模态 · Test · Save · 加载/保存 config
+
+挂载方式:在 index.html 底部加 &lt;script src="/static/chat.js"&gt;&lt;/script&gt;
+         &lt;script src="/static/ai-settings.js"&gt;&lt;/script&gt;
+         (defer,与现有 app.js 同序)
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🪟 chat.js 模块结构</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monospace;font-size:11px;line-height:1.6;background:#1f2937;padding:16px;border-radius:6px;color:#d1fae5;margin:0;">
+// chat.js — 概览(具体实现见 plan)
+
+const Chat = (() => {
+  let es = null;              // 当前 EventSource / fetch ReadableStream
+  let curBubble = null;       // 当前正在流式填充的助手气泡
+  let toolLogs = [];          // 当前轮的工具调用日志
+  let isStreaming = false;
+
+  // ── 初始化 ──────────────────────────────────
+  function init() {
+    mountPanel();             // 注入 #chat-panel DOM
+    bindInput();              // 绑定 Ctrl+Enter 发送 / Esc 取消
+    bindSettings();           // 绑定右上 ⚙ → 打开 Settings 模态
+    bindDrag();               // 左侧可拖拽调整宽度(250~500px)
+  }
+
+  // ── 发起对话 ────────────────────────────────
+  async function send(text) {
+    isStreaming = true;
+    curBubble = appendUserBubble(text);              // 用户气泡
+    curBubble = appendAssistantPlaceholder();        // 占位助手气泡
+    await streamChat(text);                          // fetch + ReadableStream 解析 SSE
+  }
+
+  function cancel() {                                 // 用户按 Esc 或点 ✕
+    if (es) { es.abort(); es = null; }
+    isStreaming = false;
+    markBubbleCancelled(curBubble);
+  }
+
+  // ── SSE 事件分发 ────────────────────────────
+  function handleEvent(evt) {
+    if (evt.type === 'text')        appendText(curBubble, evt.content);
+    else if (evt.type === 'tool_call')   appendToolLog(curBubble, evt);
+    else if (evt.type === 'tool_result') markToolLog(curBubble, evt);
+    else if (evt.type === 'done')   finalizeBubble(curBubble, evt); triggerAppRefresh(evt.changes);
+    else if (evt.type === 'error')  markBubbleError(curBubble, evt);
+  }
+
+  // ── 触发 app.js 刷新 + 高亮 ────────────────
+  function triggerAppRefresh(changes) {
+    // 1. 调 app.js 暴露的 window.prism.refresh()
+    window.prism?.refresh?.();
+    // 2. 对每个变更字段加 .llm-flash class,2.5s 后移除
+    for (const {path, old, new: nv} of changes) {
+      flashField(path, old, nv);
+    }
+  }
+
+  return { init, send, cancel };
+})();
+
+document.addEventListener('DOMContentLoaded', Chat.init);
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🎨 视觉:字段高亮(LLM 改了之后)</h3>
+  <div class="mockup">
+    <div class="mockup-header">CSS .llm-flash 动画</div>
+    <div class="mockup-body">
+      <!-- 字段被 LLM 改前/后 -->
+      <div style="display:flex;gap:12px;align-items:center;font-size:12px;">
+        <div style="flex:1;padding:10px;border:1px dashed #d1d5db;border-radius:4px;background:#fafafa;">
+          <div style="color:#6b7280;font-size:10px;margin-bottom:4px;">修改前</div>
+          <div style="border:1px solid #d1d5db;background:#fff;padding:6px 8px;border-radius:3px;">
+            新用例
+          </div>
+        </div>
+        <div style="color:#6b7280;">→</div>
+        <div style="flex:1;padding:10px;border:1px dashed #d1d5db;border-radius:4px;background:#fafafa;">
+          <div style="color:#10b981;font-size:10px;margin-bottom:4px;">修改后(2.5s 闪一下)</div>
+          <div style="border:2px solid #fbbf24;background:linear-gradient(90deg,#fef9c3,#fff);padding:6px 8px;border-radius:3px;animation:flash 2.5s ease-out;">
+            订单到应收闭环
+          </div>
+        </div>
+      </div>
+<pre style="font-family:monospace;font-size:11px;line-height:1.5;background:#f8f9fa;padding:12px;border-radius:6px;color:#1f2937;margin-top:14px;">
+@keyframes flash {
+  0%   { background-color: #fef9c3; border-color: #f59e0b; }
+  60%  { background-color: #fef9c3; border-color: #f59e0b; }
+  100% { background-color: transparent; border-color: #d1d5db; }
+}
+.llm-flash { animation: flash 2.5s ease-out; }
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🔌 app.js 改动(最小侵入)</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monicode;font-size:11px;line-height:1.6;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+// app.js 末尾新增 ~30 行
+
+window.prism = window.prism || {};
+
+window.prism.refresh = async function() {
+  // 复用现有 loadDraft(),完整重新拉 + 渲染
+  await loadDraft();
+};
+
+window.prism.flashField = function(path, oldValue, newValue) {
+  // path → DOM 元素映射表(只列已支持的)
+  const MAP = {
+    'meta.name':       () => document.getElementById('m-name'),
+    'meta.description':() => document.getElementById('m-desc'),
+    'meta.module':     () => document.getElementById('m-module'),
+    'services':        () => document.querySelectorAll('[data-field="service-url"]'),
+    'tags':            () => document.querySelectorAll('[data-field="tag"]'),
+    // ... 后续按需扩展
+  };
+  const target = MAP[path]?.();
+  if (!target) return;             // 未知 path,跳过(不影响主流程)
+  const el = Array.isArray(target) ? target[0] : target;
+  el.classList.remove('llm-flash');
+  void el.offsetWidth;             // 强制 reflow 重新触发动画
+  el.classList.add('llm-flash');
+};
+
+// 让 chat.js 能 push 文本/工具日志
+// (不需要 app.js 改,chat.js 自己管理 #chat-panel 子树)
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>⌨ 键盘 & 交互</h3>
+  <div class="mockup">
+    <div class="mockup-body">
+<table style="width:100%;border-collapse:collapse;font-size:12px;">
+<thead>
+<tr style="background:#f3f4f6;">
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">操作</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">快捷键</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">行为</th>
+</tr>
+</thead>
+<tbody>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">发送</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">Ctrl+Enter</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">在输入框时发送(流式开始)</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;">取消</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">Esc</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">流式进行中按 Esc → 中断 LLM 调用</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">撤销</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">Ctrl+Z</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">已存在 · 撤销整轮 LLM 改动(后端 snapshot)</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;">重做</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">Ctrl+Y</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">已存在 · 重做</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">折叠/展开工具日志</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">点击日志标题</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">默认折叠,展开看 tool_call input</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;">调整面板宽度</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">拖左侧边界</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">250px ~ 500px,记 localStorage</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">关闭面板</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">右上 ✕</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">整个 chat-panel 隐藏,顶栏多一个 🤖 按钮可重开</td></tr>
+</tbody>
+</table>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>📐 布局细节</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monicode;font-size:11px;line-height:1.6;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+• 默认宽 340px,占右侧
+• 头部固定:🤖 + 模型 badge + ⚙ Settings + ✕ 关闭
+• 中间对话流:flex:1,overflow-y:auto
+• 底部固定:
+    ├ 输入 textarea (rows=2,自适应)
+    ├ 发送按钮(可禁用 / 流式时变 "取消")
+    └ 状态条:tokens in/out / Ctrl+Enter 提示
+
+• 响应式:窗口 < 1200px → 自动收到 280px; < 900px → 折叠成浮动按钮
+• 主题色:沿用 #a78bfa(紫色),与现有 prism 配色一致
+</pre>
+    </div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:24px;">Section 4 OK 吗?要加 / 去 / 改的前端行为?</p>

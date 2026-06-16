@@ -1,0 +1,158 @@
+<h2>Section 3 · Tool 工具目录</h2>
+<p class="subtitle">LLM 可调用的 9 个工具 · 输入 schema · 执行逻辑 · 返回值</p>
+
+<div class="section">
+  <h3>🧰 工具一览(共 9 个,留 1 个扩展位)</h3>
+  <div class="mockup">
+    <div class="mockup-body">
+<table style="width:100%;border-collapse:collapse;font-size:12px;">
+<thead>
+<tr style="background:#f3f4f6;">
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">#</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">name</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">作用</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">频率</th>
+</tr>
+</thead>
+<tbody>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">1</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">update_draft_field</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">改任意字段(按 path)</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">⭐⭐⭐</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;">2</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">append_user</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">新增一个 user</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">⭐⭐</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">3</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">remove_user</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">删除一个 user(按 key)</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">⭐</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;">4</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monicode;">append_resource</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">新增一个 resource</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">⭐⭐</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">5</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monicode;">remove_resource</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">删除一个 resource(按 name)</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">⭐</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;">6</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monicode;">append_step</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">新增一个 step(完整 spec)</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">⭐⭐</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">7</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monicode;">remove_step</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">删除一个 step(按 id)</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">⭐</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;">8</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monicode;">import_from_text</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">从 markdown / 接口文档批量填充</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">⭐⭐⭐</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">9</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monicode;">diagnose_draft</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">扫描 draft,返回问题清单</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">⭐⭐</td></tr>
+</tbody>
+</table>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🔧 通用约定</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monospace;font-size:11px;line-height:1.6;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+• 所有工具签名: async def tool(ctx, args) -> dict
+• ctx = {"sid": str, "ai_config": AIConfig}
+• 修改类工具完成后,内部 push 到 sessions[sid]["history"],前端 Ctrl+Z 可撤销
+• 所有工具返回值带 changed: bool,便于前端只对真正变化的部分更新 DOM
+• 失败抛 ToolError(status_code, message),被 assistant.py 转成 SSE tool_result.ok=false
+• 路径语法(dot-path):"meta.name" / "services.tidb-test-service" / "users.codfish.password"
+   数组索引: "tags[0]" / "users[2].username"
+   不支持 wildcard(*),不支持创建新 key(创建用 append_*)
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>📋 工具详情(节选 3 个核心)</h3>
+
+  <h4 style="margin:18px 0 6px;color:#5b21b6;">① update_draft_field(path, value)</h4>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monicode;font-size:11px;line-height:1.6;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+Input schema:
+{
+  "path":  "meta.name" | "description" | "module" | "services.tidb-test-service"
+          | "users.codfish.password" | "timePolicy.kind" | "tags[0]"
+          | ...  // 任何 dot-path 表达 DraftIn 字段
+  "value": <any>                            // string | number | bool | list | dict
+}
+
+执行:
+  1. 解析 path → (parent_obj, key)
+  2. old_value = parent_obj[key]
+  3. Pydantic 校验新值类型匹配 → 失败抛 ToolError(422)
+  4. parent_obj[key] = value
+  5. push history snapshot
+  6. return {changed: true, path, old: old_value, new: value}
+
+Example:
+  update_draft_field("meta.name", "订单到应收闭环")
+  → old: "新用例", new: "订单到应收闭环"
+</pre>
+    </div>
+  </div>
+
+  <h4 style="margin:18px 0 6px;color:#5b21b6;">⑥ append_step(step_spec)</h4>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monicode;font-size:11px;line-height:1.6;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+Input schema:
+{
+  "step": {
+    "api":     {"service": "tidb-test-service", "method": "POST", "path": "/api/orders",
+                "headers": {"Authorization": "${auth.codfish.token}"}, "timeout": 30},
+    "request": {"body": {"sku": "TEST-001", "qty": 1}},
+    "strategy": [
+      {"kind": "assertion", "target": "response_status", "operator": "eq", "expected": 200},
+      {"kind": "extract", "expression": "$.data.order_id", "target": "order_id", "scope": "scenario"}
+    ]
+  }
+}
+
+执行:
+  1. StepDraft(step=step_spec, enabled=True, add_status_assertion=True)
+  2. 校验 → 失败抛 ToolError(422)
+  3. 生成 step_id = uid("step")
+  4. sessions[sid].draft.steps.append(step)
+  5. push history
+  6. return {changed: true, step_id, index}
+
+Example:
+  用户: "加一个 POST /api/orders 的 step,期望 status=200,提取 order_id"
+  → LLM 调 append_step(...),前端 steps 列表追加一条
+</pre>
+    </div>
+  </div>
+
+  <h4 style="margin:18px 0 6px;color:#5b21b6;">⑧ import_from_text(text, target)</h4>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monicode;font-size:11px;line-height:1.6;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+Input schema:
+{
+  "text":   "完整 markdown / 接口文档片段(100~5000 字)",
+  "target": "meta" | "services" | "users" | "steps" | "all"  // 默认 "all"
+}
+
+执行:
+  1. 调 LLM 第二次(messages=[system_schema, {role:'user', content:text}])
+     返回严格 JSON,符合 prism.builder 的 ScenarioDraft 形态
+  2. Pydantic 校验
+  3. 按 target merge 到 sessions[sid].draft
+  4. push history
+  5. return {changed: true, summary: "导入 3 个 service / 2 个 user / 5 个 step"}
+
+设计取舍:二次调 LLM 增加 latency(~3s)但保证结构准确
+         前端可禁用(import 按钮),流式显示进度
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🔁 修改类工具的事务性</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monicode;font-size:11px;line-height:1.6;background:#fef9c3;padding:14px;border-radius:6px;color:#78350f;margin:0;">
+⚠ 一轮 LLM 调用可能产生多个 tool_use,如何保证 undo 干净?
+
+策略:整轮一个 snapshot
+  • Assistant.run() 开始前拍 snapshot(sessions[sid].draft 当前状态)
+  • 所有 tool_use 完成后,如果任一 tool 抛错 → 回滚整个 snapshot
+  • 全部成功 → 把这个 snapshot push 到 sessions[sid]["history"]
+  • 前端 Ctrl+Z → 触发已有 PUT /api/draft/{sid} 回滚
+
+注意:前端 undo 栈 vs 后端 history 必须同步,
+     不能让 LLM 改了 5 次只产生 1 个 undo 节点(用户会困惑)。
+</pre>
+    </div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:24px;">Section 3 OK 吗?要加 / 去 / 拆 / 合哪些工具?</p>

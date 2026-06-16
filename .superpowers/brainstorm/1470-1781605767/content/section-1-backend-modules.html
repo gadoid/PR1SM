@@ -1,0 +1,150 @@
+<h2>Section 1 · 后端模块结构</h2>
+<p class="subtitle"><code>prism/ai/*</code> 新增文件清单 + 每个模块职责</p>
+
+<div class="section">
+  <h3>📁 新增文件树</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monospace;font-size:12px;line-height:1.6;background:#f8f9fa;padding:16px;border-radius:6px;color:#1f2937;margin:0;">
+D:\DD\PR1SM\prism\ai\
+├── __init__.py             # 暴露 Assistant, AIConfig
+├── config.py               # AIConfig Pydantic 模型 + 默认值 + env 加载
+├── assistant.py            # Assistant 类:run() 编排 LLM + tools
+├── prompts.py              # system prompt 模板(schema 摘要 + builder 规则)
+├── tools.py                # ToolRegistry + 内置 tools 集合
+├── streaming.py            # SSE 事件格式化 + 累积 tool_use
+├── errors.py               # AIError / ProviderError / ToolError / RateLimitError
+└── providers/
+    ├── __init__.py
+    └── anthropic.py        # AnthropicProvider(继承 Gimbal 同名接口约定)
+
+D:\DD\PR1SM\prism\
+├── server.py               # 改动: +4 个端点(ai/config GET/POST, ai/test, ai/chat/stream SSE)
+└── static/
+    ├── chat.js             # 新增:侧边聊天面板 (EventSource + 输入/输出/工具日志)
+    └── ai-settings.js      # 新增:Settings 模态 (Test + Save)
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🧩 模块职责矩阵</h3>
+  <div class="mockup">
+    <div class="mockup-body">
+<table style="width:100%;border-collapse:collapse;font-size:12px;">
+<thead>
+<tr style="background:#f3f4f6;">
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">模块</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">职责</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">依赖</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">config.py</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;">AIConfig dataclass:api_key? / base_url / model。<br>resolve(session_ai_config) → 合并 env 默认。</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">os, dataclasses</td>
+</tr>
+<tr style="background:#fafafa;">
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">assistant.py</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;">Assistant.run(sid, user_msg) → AsyncIterator[StreamEvent]。<br>编排:load draft → 拼 system → 调 provider.stream → 累积 tool_calls → 执行 → yield 事件。</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">provider, tools, prompts, sessions</td>
+</tr>
+<tr>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">prompts.py</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;">build_system_prompt(sid) → str。<br>包含:角色说明 + schema.Scenario/Step/User 摘要 + builder 字段约束 + 当前 draft state(JSON)。</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">schema, server.sessions</td>
+</tr>
+<tr style="background:#fafafa;">
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">tools.py</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;">ToolRegistry + @register_tool 装饰器。<br>每个 tool = (name, description, input_schema, fn(ctx, args) → result)。<br>注册 8 个内置 tools(改字段/插删 step/user/resource/诊断/导入)。</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">json, builder, schema</td>
+</tr>
+<tr>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">streaming.py</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;">StreamEvent dataclass(type, payload)。<br>SSE 格式化:sse_encode(event) → "event:&lt;type&gt;\ndata:&lt;json&gt;\n\n"。</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">json, dataclasses</td>
+</tr>
+<tr style="background:#fafafa;">
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">providers/anthropic.py</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;">AnthropicProvider(ai_config, tools)。<br>async stream(msgs) → AsyncIterator[(text_delta | tool_use_block)]。<br>内部维护 client = AsyncAnthropic(api_key, base_url)。</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">anthropic SDK</td>
+</tr>
+<tr>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">errors.py</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;">异常层次:AIError → ProviderError / ToolError / ConfigError / RateLimitError。<br>每类带 status_code,SSE 流中转成 {type:'error', code, message}。</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">—</td>
+</tr>
+<tr style="background:#fafafa;">
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">server.py 改动</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;">+4 个端点(ai/config × 2, ai/test, ai/chat/stream)。<br>无业务逻辑,只做路由 + 参数解析 + SSE 包装。</td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">ai.assistant, ai.streaming</td>
+</tr>
+</tbody>
+</table>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🔄 Assistant.run 时序(简化)</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monospace;font-size:11px;line-height:1.6;background:#f8f9fa;padding:16px;border-radius:6px;color:#1f2937;margin:0;">
+async def Assistant.run(sid, user_msg) -> AsyncIterator[StreamEvent]:
+    draft = sessions[sid]["draft"]                         # 1. 读当前 draft
+    sys_prompt = build_system_prompt(sid)                  # 2. 拼 system(schema+builder+draft)
+    messages = [{"role": "user", "content": user_msg}]
+
+    async for event in provider.stream(                    # 3. 调 Anthropic,流式拿
+        model=ai_config.model,
+        system=sys_prompt,
+        tools=tool_registry.as_anthropic_tools(),          #    8 个 tool schema
+        messages=messages,
+    ):
+        if event.type == "text_delta":
+            yield StreamEvent("text", event.content)       # 4. 文本 delta → SSE
+        elif event.type == "tool_use":
+            yield StreamEvent("tool_call", event.input)    # 5. tool_call → SSE (前端显示日志)
+            tool_results.append(event)
+
+    # 6. 流结束,执行所有 tool_use
+    for tu in tool_results:
+        try:
+            result = await tool_registry.execute(tu, ctx={"sid": sid})
+            yield StreamEvent("tool_result", {"name": tu.name, "ok": True, "result": result})
+        except ToolError as e:
+            yield StreamEvent("tool_result", {"name": tu.name, "ok": False, "error": str(e)})
+
+    # 7. 整轮结束
+    yield StreamEvent("done", {"changes": [...], "tokens_in": ..., "tokens_out": ...})
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🛡 边界 / 关键约束</h3>
+  <div class="pros-cons">
+    <div class="pros">
+      <h4>✅ 边界清晰</h4>
+      <ul>
+        <li><code>assistant.py</code> 只编排,不调 SDK;换 provider 只需重写 <code>providers/anthropic.py</code></li>
+        <li><code>tools.py</code> 通过装饰器注册,新增 tool 不改 assistant.py</li>
+        <li><code>streaming.py</code> 与具体 provider 解耦,所有事件统一格式</li>
+        <li><code>server.py</code> 只做 HTTP/SSE 路由,不持有业务状态</li>
+      </ul>
+    </div>
+    <div class="cons">
+      <h4>⚠ 已知风险</h4>
+      <ul>
+        <li>system prompt 每次重新组装(draft state 会变),需要轻量缓存(同一 sid + 同一 draft hash 复用)</li>
+        <li>tool 数量 8 个,Anthropic 推荐 ≤ 10 个,留 2 个扩展位</li>
+        <li>Anthropic SDK 升级 breaking change 风险(目前稳定)</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:24px;">这节 OK 吗?有没有要加 / 去 / 改的模块?</p>

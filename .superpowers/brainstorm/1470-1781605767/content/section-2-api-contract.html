@@ -1,0 +1,219 @@
+<h2>Section 2 · REST + SSE API 契约</h2>
+<p class="subtitle">4 个端点的请求 / 响应 / 错误 / SSE 事件格式</p>
+
+<div class="section">
+  <h3>🔌 端点总览</h3>
+  <div class="mockup">
+    <div class="mockup-body">
+<table style="width:100%;border-collapse:collapse;font-size:12px;">
+<thead>
+<tr style="background:#f3f4f6;">
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">方法</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">路径</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">用途</th>
+</tr>
+</thead>
+<tbody>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">GET</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">/api/ai/config</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">读取当前 session 的 AI 配置(key 永远不返回)</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">POST</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">/api/ai/config</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">更新配置,留空字段保持原值</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">POST</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">/api/ai/test</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">用当前 config ping 一次,验证连通</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">POST</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">/api/ai/chat/stream</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">SSE 流,LLM 一次完整对话</td></tr>
+</tbody>
+</table>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>📡 GET /api/ai/config</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monospace;font-size:11px;line-height:1.5;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+Request:  无 body
+
+Response: 200 OK
+{
+  "source":   "session" | "env",     // 配置来源
+  "base_url": "https://api.anthropic.com",
+  "model":    "claude-sonnet-4-6",
+  "has_key":  true,                  // 布尔,永远不返回 key 明文
+  "env": {                           // env 默认值(只读,UI 灰显参考)
+    "base_url": "https://api.anthropic.com",
+    "model":    "claude-sonnet-4-6",
+    "has_key":  false
+  }
+}
+
+用途:前端 Settings 面板初始化时调用,
+     显示当前来源 + 各字段值 + 是否已设 key。
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>📡 POST /api/ai/config</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monospace;font-size:11px;line-height:1.5;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+Request:
+{
+  "api_key":  "sk-ant-..."    | null,   // null = 清除 session 覆盖,回 env
+  "base_url": "https://..."   | null,
+  "model":    "claude-..."    | null
+}
+
+Response: 200 OK
+{ "status": "ok", "source": "session" }
+
+错误:
+422  参数校验失败(base_url 不是 http(s)、model 非空)
+500  后端异常
+
+副作用:
+sessions[sid]["ai_config"] = AIConfig(...)  // 仅内存,不持久化
+key 不写日志、不返回前端(下次 GET 才通过 has_key=true 间接确认)
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>📡 POST /api/ai/test</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monicode;font-size:11px;line-height:1.5;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+Request:  无 body(用当前 session config + env 默认)
+
+Response: 200 OK
+{
+  "ok":        true | false,
+  "model":     "claude-sonnet-4-6",
+  "latency_ms": 320,
+  "error":     null | "auth_invalid_key" | "model_not_found" | "network_error" | "rate_limited"
+}
+
+后端实现:发最小请求 "Hi" (max_tokens=8),计 latency。
+         出错时回 ok=false + 简短 error code,前端按 code 弹具体提示。
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>📡 POST /api/ai/chat/stream (SSE)</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monospace;font-size:11px;line-height:1.5;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+Request:
+{
+  "message": "把 m-name 改成 订单到应收",
+  "sid":     "sc_payment_flow"
+}
+
+Response Headers:
+  Content-Type:      text/event-stream
+  Cache-Control:     no-cache
+  X-Accel-Buffering: no
+
+Response Body (SSE 事件流):
+
+  event: hello
+  data: {"ts": 1700000000, "draft_hash": "abc123"}
+
+  event: text
+  data: {"content": "好的,我把"}
+
+  event: text
+  data: {"content": " m-name 改为"}
+
+  event: tool_call
+  data: {"name": "update_draft_field", "input": {"path": "meta.name", "value": "订单到应收"}}
+
+  event: tool_result
+  data: {"name": "update_draft_field", "ok": true, "result": {"changed": true, "path": "meta.name"}}
+
+  event: done
+  data: {"changes": [{"path": "meta.name", "old": "", "new": "订单到应收"}],
+         "tokens_in": 1240, "tokens_out": 280, "duration_ms": 3210}
+
+错误:任何阶段失败 → 单个 event: error 终止流
+  event: error
+  data: {"code": "provider_error", "message": "API key 无效", "recoverable": false}
+
+前端关闭 EventSource = 中断 LLM 调用。
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>📨 SSE 事件类型完整清单</h3>
+  <div class="mockup">
+    <div class="mockup-body">
+<table style="width:100%;border-collapse:collapse;font-size:12px;">
+<thead>
+<tr style="background:#f3f4f6;">
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">事件</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">data.payload</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">前端处理</th>
+</tr>
+</thead>
+<tbody>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">hello</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">{ts, draft_hash}</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">建立连接,显示"思考中..."</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">text</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">{content}</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">追加到当前气泡(流式)</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">tool_call</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">{name, input}</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">追加 ⚙ 工具调用日志(展开态)</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">tool_result</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">{name, ok, result?, error?}</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">日志变绿 ✅ 或红 ❌</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">done</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">{changes, tokens_in, tokens_out, duration_ms}</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">刷新 draft,弹 Toast,收起日志</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">error</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">{code, message, recoverable}</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">气泡变红,弹错误,关闭 EventSource</td></tr>
+</tbody>
+</table>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🔍 前端 EventSource 调用示意</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monospace;font-size:11px;line-height:1.6;background:#1f2937;padding:14px;border-radius:6px;color:#d1fae5;margin:0;">
+// chat.js — 发起对话
+function sendMessage(text) {
+  const es = new EventSource(                    // 注:SSE 不能 POST,实际用 fetch + ReadableStream
+    '/api/ai/chat/stream',                       // 见下方"实际实现"注释
+    { method: 'POST', body: JSON.stringify({message: text, sid}) }
+  );
+  let bubble = appendUserBubble(text);
+
+  es.addEventListener('hello', () => appendAssistantPlaceholder(bubble));
+  es.addEventListener('text',   e => appendText(bubble, JSON.parse(e.data).content));
+  es.addEventListener('tool_call', e => appendToolLog(bubble, JSON.parse(e.data)));
+  es.addEventListener('tool_result', e => markToolLog(bubble, JSON.parse(e.data)));
+  es.addEventListener('done',    e => { finalizeBubble(bubble, JSON.parse(e.data)); loadDraft(); es.close(); });
+  es.addEventListener('error',   e => showError(bubble, JSON.parse(e.data)));
+}
+
+// 实际:EventSource 不支持 POST,改用 fetch + ReadableStream
+async function streamChat(text) {
+  const r = await fetch('/api/ai/chat/stream', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({message: text, sid}),
+  });
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  while (true) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, {stream: true});
+    // 解析 SSE 事件(event:/data: ...\n\n),分发到 onText/onToolCall/...
+    for (const evt of parseSSE(buf)) { buf = evt.rest; handleEvent(evt); }
+  }
+}
+</pre>
+    </div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:24px;">Section 2 OK 吗?要加 / 去 / 改的端点或事件?</p>

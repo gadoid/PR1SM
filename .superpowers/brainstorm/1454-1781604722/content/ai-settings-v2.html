@@ -1,0 +1,90 @@
+<h2>AI Settings · Model 改为文本输入框(v2)</h2>
+<p class="subtitle">放下拉框,改成可填任意模型名(支持未来新增的 Claude 模型、自定义别名、内部代理模型)</p>
+
+<div class="section">
+  <div class="mockup">
+    <div class="mockup-header">AI Settings 对话框 · Model 字段改成 input</div>
+    <div class="mockup-body" style="background:#f9fafb;padding:24px;border-radius:8px;">
+
+      <div style="width:380px;background:#fff;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.12);border:1px solid #e5e7eb;font-size:12px;margin:0 auto;">
+
+        <div style="padding:14px 16px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;">
+          <span style="font-weight:bold;color:#1f2937;">⚙ AI Settings</span>
+          <span style="margin-left:auto;color:#9ca3af;cursor:pointer;">✕</span>
+        </div>
+
+        <div style="padding:16px;">
+
+          <!-- API Key -->
+          <div style="margin-bottom:14px;">
+            <label style="display:block;font-size:11px;color:#374151;font-weight:bold;margin-bottom:4px;">API Key</label>
+            <div style="display:flex;gap:6px;">
+              <input type="password" value="sk-ant-•••••••••••••••••" style="flex:1;border:1px solid #d1d5db;border-radius:4px;padding:6px 8px;font-family:monospace;font-size:11px;" />
+              <button title="显示/隐藏" style="border:1px solid #d1d5db;background:#f9fafb;border-radius:4px;padding:4px 8px;cursor:pointer;font-size:11px;">👁</button>
+            </div>
+            <div style="font-size:9px;color:#6b7280;margin-top:3px;">留空则使用环境变量 <code>PRISM_ANTHROPIC_API_KEY</code></div>
+          </div>
+
+          <!-- Base URL -->
+          <div style="margin-bottom:14px;">
+            <label style="display:block;font-size:11px;color:#374151;font-weight:bold;margin-bottom:4px;">Base URL</label>
+            <input value="https://api.anthropic.com" style="width:100%;border:1px solid #d1d5db;border-radius:4px;padding:6px 8px;font-family:monospace;font-size:11px;box-sizing:border-box;" />
+            <div style="font-size:9px;color:#6b7280;margin-top:3px;">支持 Anthropic 兼容代理(如企业内部网关)</div>
+          </div>
+
+          <!-- Model · 文本输入框(改动点) -->
+          <div style="margin-bottom:14px;">
+            <label style="display:block;font-size:11px;color:#374151;font-weight:bold;margin-bottom:4px;">Model</label>
+            <input
+              type="text"
+              value="claude-sonnet-4-6"
+              placeholder="例如:claude-sonnet-4-6 / claude-opus-4-8 / claude-haiku-4-5"
+              style="width:100%;border:1px solid #d1d5db;border-radius:4px;padding:6px 8px;font-family:monospace;font-size:11px;box-sizing:border-box;"
+            />
+            <div style="font-size:9px;color:#6b7280;margin-top:3px;line-height:1.4;">
+              常见值:
+              <code style="background:#f3f4f6;padding:1px 4px;border-radius:2px;">claude-sonnet-4-6</code> ·
+              <code style="background:#f3f4f6;padding:1px 4px;border-radius:2px;">claude-opus-4-8</code> ·
+              <code style="background:#f3f4f6;padding:1px 4px;border-radius:2px;">claude-haiku-4-5</code><br>
+              留空使用环境变量 <code>PRISM_ANTHROPIC_MODEL</code>(默认 sonnet-4-6)
+            </div>
+          </div>
+
+          <div style="background:#fef9c3;border:1px solid #fbbf24;border-radius:4px;padding:6px 8px;font-size:10px;color:#78350f;margin-bottom:14px;">
+            ⚠ API key 仅存于本次会话的内存中,关闭浏览器标签即丢失;不会写入服务端磁盘。
+          </div>
+
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button style="border:1px solid #d1d5db;background:#fff;border-radius:4px;padding:6px 12px;cursor:pointer;font-size:11px;">🔌 Test</button>
+            <button style="border:none;background:#a78bfa;color:#fff;border-radius:4px;padding:6px 14px;cursor:pointer;font-size:11px;font-weight:bold;">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>📋 改动总结</h3>
+  <div class="pros-cons">
+    <div class="pros">
+      <h4>✅ 改成文本框的好处</h4>
+      <ul>
+        <li>支持未来新增的 Claude 模型(不用每次升级前端)</li>
+        <li>支持企业内部代理的自定义模型别名</li>
+        <li>支持 Anthropic 兼容协议的第三方模型(如 claude-3-5-sonnet-proxy-v2)</li>
+        <li>前端不需要维护模型清单</li>
+      </ul>
+    </div>
+    <div class="cons">
+      <h4>⚠ 需要配套处理</h4>
+      <ul>
+        <li>Save 前可加客户端校验:匹配 <code>^claude-[a-z0-9-]+$</code> 否则黄字警告(不阻断,允许自定义)</li>
+        <li>Test 调用后,若返回 "model not found" 错误,在 Model 输入框下显示红色提示</li>
+        <li>帮助文案里列出 3-4 个常见值,降低首次使用的认知负担</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:24px;">其他不动,只 Model 改文本框。这样 OK 吗?</p>

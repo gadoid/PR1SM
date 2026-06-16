@@ -1,0 +1,154 @@
+<h2>Section 5 · 安全 / 错误处理 / 测试</h2>
+<p class="subtitle">最后一节:把 4 个之前的设计拼起来时,需要面对的硬约束</p>
+
+<div class="section">
+  <h3>🔐 安全</h3>
+  <div class="mockup">
+    <div class="mockup-body">
+<table style="width:100%;border-collapse:collapse;font-size:12px;">
+<thead>
+<tr style="background:#f3f4f6;">
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">风险</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">措施</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;"><b>API key 泄露</b></td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;">
+• 只存 <code>sessions[sid].ai_config</code> 内存中,Python GC 即清<br>
+• 写日志前一律脱敏:<code>str(k)[:7] + "***" + str(k)[-4:]</code><br>
+• <code>GET /api/ai/config</code> 只回 <code>has_key: bool</code>,永不回明文<br>
+• 写单元测试断言"任何含 'sk-ant-' 的字符串不出现在 HTTP response / log / SSE event"
+</td>
+</tr>
+<tr style="background:#fafafa;">
+<td style="padding:6px 10px;border:1px solid #e5e7eb;"><b>System prompt 注入</b></td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;">
+• system prompt 与 user message 严格分离(Anthropic SDK 多模态天然支持)<br>
+• user 输入只放进 <code>messages[].content</code>,不参与 system prompt 拼装<br>
+• tool input 由 LLM 产生,但执行前 Pydantic 校验 + 白名单 dot-path 前缀
+</td>
+</tr>
+<tr>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;"><b>Path 越权(LLM 改不该改的字段)</b></td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;">
+• <code>update_draft_field</code> 解析 path 后,只允许白名单前缀:<br>
+&nbsp;&nbsp;<code>meta.* / services / users / resources / tags / timePolicy.* / retry.* / steps</code><br>
+• 敏感前缀(如 <code>_internal</code>、<code>__class__</code>)一律拒绝<br>
+• 数组索引必须是整数,字符串 / 负数 / 越界全部抛 ToolError
+</td>
+</tr>
+<tr style="background:#fafafa;">
+<td style="padding:6px 10px;border:1px solid #e5e7eb;"><b>CORS / 同源</b></td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;">
+• 后端不额外放开 CORS,浏览器同源访问即可(<code>prism UI</code> 本来就是同源)<br>
+• 若用户通过 nginx 暴露,要求 nginx 强制 https + 不转发 Authorization 头
+</td>
+</tr>
+<tr>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;"><b>数据外泄</b></td>
+<td style="padding:6px 10px;border:1px solid #e5e7eb;">
+• 出网只到配置的 base_url(默认 Anthropic 官方)<br>
+• draft state / captures 不持久化在 server(已有)<br>
+• 文档里明确写:<b>draft 里的 password / token 字段会进 system prompt → 出网到 LLM</b>,用户自己评估
+</td>
+</tr>
+</tbody>
+</table>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>⚠ 错误处理矩阵</h3>
+  <div class="mockup">
+    <div class="mockup-body">
+<table style="width:100%;border-collapse:collapse;font-size:12px;">
+<thead>
+<tr style="background:#f3f4f6;">
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">失败位置</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">错误类型</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">处理</th>
+</tr>
+</thead>
+<tbody>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">Test 端点</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">auth_invalid_key</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">返回 ok=false,前端 Test 按钮下显示红字 "API key 无效"</td></tr>
+<tr style="background:#fafafa;"><td rowspan="3" style="padding:6px 10px;border:1px solid #e5e7eb;">SSE 流(LLM 调用中)</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">provider_error</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">SSE event:error · code=provider_error · 气泡变红 · 关闭流</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monospace;">rate_limited</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">气泡显示"触发限流,等 30s 后重试" · 自动 1 次重试 · 仍失败则放弃</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monicode;">network_error</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">前端 fetch 抛 AbortError → 气泡显示"已取消"</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">Tool 执行</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monicode;">validation_error</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">单条 tool_result.ok=false,日志变红,其余 tool 继续执行,整轮不中断</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;">Tool 执行</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monicode;">path_not_allowed</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">同上 · 日志显示"路径不允许: meta.__class__"</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;">整轮 LLM 调用</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monicode;">timeout (60s)</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">后端 asyncio.wait_for · 抛 ProviderError("timeout") → SSE error · 状态回滚到轮前 snapshot</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;">config 未设</td><td style="padding:6px 10px;border:1px solid #e5e7eb;font-family:monicode;">ConfigError("no_key")</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">首次 send → 后端 503 + 提示"请先在 ⚙ Settings 配置 API key" · 前端弹 Toast + 自动打开 Settings</td></tr>
+</tbody>
+</table>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🧪 测试策略</h3>
+  <div class="mockup">
+    <div class="mockup-body">
+<table style="width:100%;border-collapse:collapse;font-size:12px;">
+<thead>
+<tr style="background:#f3f4f6;">
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">层级</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">覆盖范围</th>
+<th style="text-align:left;padding:6px 10px;border:1px solid #e5e7eb;">工具</th>
+</tr>
+</thead>
+<tbody>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;"><b>单元</b></td><td style="padding:6px 10px;border:1px solid #e5e7eb;">AIConfig resolve / ToolRegistry 9 个 tool / SSE formatter / 路径解析 + 白名单</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">pytest + mock provider</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;"><b>集成</b></td><td style="padding:6px 10px;border:1px solid #e5e7eb;">Assistant.run 用 MockProvider 模拟完整流(text delta + 2 个 tool_use + done),验证 SSE 事件顺序</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">pytest-asyncio + 自写 FakeProvider</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;"><b>契约</b></td><td style="padding:6px 10px;border:1px solid #e5e7eb;">4 个 HTTP 端点的 request/response/error schema</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">fastapi TestClient</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;"><b>真实 LLM</b></td><td style="padding:6px 10px;border:1px solid #e5e7eb;">1 个 smoke test:用 haiku 模型发"改 name 为 test",断言:API 200 + draft.name == "test" + tokens_out &gt; 0</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">pytest + ANTHROPIC_API_KEY env,默认 skip</td></tr>
+<tr><td style="padding:6px 10px;border:1px solid #e5e7eb;"><b>前端</b></td><td style="padding:6px 10px;border:1px solid #e5e7eb;">chat.js SSE 解析(parseSSE)/ ai-settings.js 表单校验 / app.js flashField path 映射</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">vitest + jsdom</td></tr>
+<tr style="background:#fafafa;"><td style="padding:6px 10px;border:1px solid #e5e7eb;"><b>E2E</b></td><td style="padding:6px 10px;border:1px solid #e5e7eb;">手工 checklist(写在 docs/superpowers/specs/):<br>① 配 key → Test 通<br>② 发"改 name"→ draft 变 → Ctrl+Z 还原<br>③ 发"加 user"→ 列表追加<br>④ Esc 取消<br>⑤ 改坏 path → 工具报错不崩<br>⑥ 断网 → 错误回显</td><td style="padding:6px 10px;border:1px solid #e5e7eb;">人工</td></tr>
+</tbody>
+</table>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>📊 性能 / 成本护栏</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monicode;font-size:11px;line-height:1.6;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+• 每次 LLM 调用 system prompt ~10 KB(draft state 大约 2-5 KB + schema 摘要 5-8 KB)
+  → sonnet 输入价 $3/MTok,典型一轮 ~$0.04
+• 加 cache_control: 系统提示里 schema 段标记 ephemeral,
+  同一 session 内连续轮 schema 段命中缓存,折扣 90% → ~$0.01/轮
+• 状态条始终显示 tokens_in/out,用户直观感受成本
+• 单 session 单日调用上限:暂不限,后续按需加(后端 dict 计数即可)
+• 长时间空闲(>5min)session 自动清理 ai_config(避免内存泄漏)
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>📦 依赖 / 安装</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monicode;font-size:12px;line-height:1.6;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+新增 requirements:
+  anthropic>=0.39.0         # 官方 SDK,带 AsyncAnthropic + Tool Use + streaming
+  sse-starlette>=2.0        # FastAPI SSE 响应封装(可选,也可用 StreamingResponse)
+
+可选(测试):
+  pytest-asyncio>=0.23
+  respx>=0.21               # mock httpx(anthropic SDK 底层用 httpx)
+
+环境变量:
+  PRISM_ANTHROPIC_API_KEY   # 可选,UI 不填时用
+  PRISM_ANTHROPIC_BASE_URL  # 可选,默认 https://api.anthropic.com
+  PRISM_ANTHROPIC_MODEL     # 可选,默认 claude-sonnet-4-6
+</pre>
+    </div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:24px;">🎉 <b>所有设计章节结束</b>。看完确认无误,我把 5 个 section 整合写进 <code>docs/superpowers/specs/2026-06-16-prism-llm-integration-design.md</code>,然后做自审并请你最终 review。</p>

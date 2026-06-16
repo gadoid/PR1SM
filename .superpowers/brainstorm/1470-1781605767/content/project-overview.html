@@ -1,0 +1,201 @@
+<h2>📊 prism LLM 集成 · 设计全景</h2>
+<p class="subtitle">已确认的 6 个决策 · 完整架构 · AI Settings 面板</p>
+
+<div class="section">
+  <h3>✅ 6 个已确认决策</h3>
+  <div class="cards">
+    <div class="card" style="border:2px solid #10b981;">
+      <div class="card-body">
+        <h3 style="color:#10b981;">① LLM 提供方</h3>
+        <p><strong>Anthropic Claude</strong></p>
+        <p style="font-size:11px;color:#6b7280;">对齐 Gimbal <code>providers/anthropic</code> 约定</p>
+      </div>
+    </div>
+    <div class="card" style="border:2px solid #10b981;">
+      <div class="card-body">
+        <h3 style="color:#10b981;">② 权限模型</h3>
+        <p><strong>直接改 state</strong></p>
+        <p style="font-size:11px;color:#6b7280;">不弹确认,撤销靠现有 Ctrl+Z</p>
+      </div>
+    </div>
+    <div class="card" style="border:2px solid #10b981;">
+      <div class="card-body">
+        <h3 style="color:#10b981;">③ 交互方式</h3>
+        <p><strong>侧边聊天面板</strong></p>
+        <p style="font-size:11px;color:#6b7280;">常驻右栏 · 多轮 · 上下文保留</p>
+      </div>
+    </div>
+    <div class="card" style="border:2px solid #10b981;">
+      <div class="card-body">
+        <h3 style="color:#10b981;">④ MVP 范围</h3>
+        <p><strong>改字段 · 诊断 · 文本起手</strong></p>
+        <p style="font-size:11px;color:#6b7280;">❌ 从 captures 自动生成 steps(留 v2)</p>
+      </div>
+    </div>
+    <div class="card" style="border:2px solid #10b981;">
+      <div class="card-body">
+        <h3 style="color:#10b981;">⑤ 上下文</h3>
+        <p><strong>draft state + schema/builder 规则</strong></p>
+        <p style="font-size:11px;color:#6b7280;">每次必送 · captures 走按需 · 无多轮记忆</p>
+      </div>
+    </div>
+    <div class="card" style="border:2px solid #10b981;">
+      <div class="card-body">
+        <h3 style="color:#10b981;">⑥ 响应方式</h3>
+        <p><strong>Stream 文本 + 一次提交字段</strong></p>
+        <p style="font-size:11px;color:#6b7280;">SSE 流式聊天 · tool_calls 收齐后 patch state</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>📐 完整架构图</h3>
+  <div class="mockup">
+    <div class="mockup-header">3 层 + 6 数据流 · 方案 A</div>
+    <div class="mockup-body">
+<pre style="font-family:monospace;font-size:12px;line-height:1.5;background:#f8f9fa;padding:16px;border-radius:6px;color:#1f2937">
+
+  ┌──────────────────────────────────────────────────────────┐
+  │  Browser (prism/static/app.js + new chat.js + settings.js)│
+  │  ┌────────────────────┐  ┌────────────────────────────┐  │
+  │  │ 4-Tab 配置器        │  │ 侧边聊天面板              │  │
+  │  │ (meta/config/      │  │  ↕ EventSource (SSE)      │  │
+  │  │  resources/steps)  │  │  ↕ /api/ai/config (REST)  │  │
+  │  │                    │  │  ↕ /api/ai/test           │  │
+  │  └────────────────────┘  └────────────────────────────┘  │
+  │         ↕ (state 是真相 · 已有 fetch + WS)               │
+  │  ┌────────────────────────────────────────────────────┐  │
+  │  │ 现有的 fetch / WebSocket                            │  │
+  │  └────────────────────────────────────────────────────┘  │
+  └─────────────────────────┬────────────────────────────────┘
+                            │ HTTP / SSE
+                            ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │  prism.server (FastAPI · 扩展)                           │
+  │  ┌────────────────────────────────────────────────────┐  │
+  │  │  现有端点(不变):                                   │  │
+  │  │   GET/PUT /api/draft/{sid} · /api/captures · WS    │  │
+  │  │  新增端点:                                         │  │
+  │  │   GET    /api/ai/config                            │  │
+  │  │   POST   /api/ai/config                            │  │
+  │  │   POST   /api/ai/test                              │  │
+  │  │   POST   /api/ai/chat/stream  (SSE)                │  │
+  │  └────────────────────────────────────────────────────┘  │
+  │  ┌────────────────────────────────────────────────────┐  │
+  │  │  prism.ai.assistant.Assistant                      │  │
+  │  │   ├─ Provider = AnthropicProvider(ai_config)       │  │
+  │  │   ├─ Tools 注册表:                                 │  │
+  │  │   │   • update_draft_field                         │  │
+  │  │   │   • append_step / remove_step                  │  │
+  │  │   │   • append_user / remove_user                  │  │
+  │  │   │   • append_resource / remove_resource          │  │
+  │  │   │   • import_from_text                           │  │
+  │  │   │   • diagnose_draft                             │  │
+  │  │   │   • get_draft_state (按需读)                   │  │
+  │  │   └─ System prompt = schema.* + builder rules      │  │
+  │  └────────────────────────────────────────────────────┘  │
+  └─────────────────────────┬────────────────────────────────┘
+                            │ HTTPS (PRISM_ANTHROPIC_* 环境变量 / UI 覆盖)
+                            ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │  Anthropic API (claude-sonnet-4-6 / opus-4-8 / haiku-4-5)│
+  │  Messages API · Tool Use · Streaming                     │
+  └──────────────────────────────────────────────────────────┘
+
+  关键约束:
+   • API key 仅 session 内存,关浏览器即丢,不写盘
+   • 每个 session 独立 ai_config(多 Tab 同时打开互不干扰)
+   • 工具直接改 server 的 sessions dict → 已有 GET /api/draft 自动同步前端
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🎨 AI Settings 面板(草稿)</h3>
+  <div class="mockup">
+    <div class="mockup-header">侧边面板右上 ⚙ → Settings 模态</div>
+    <div class="mockup-body" style="background:#f9fafb;padding:24px;border-radius:8px;">
+
+      <div style="width:380px;background:#fff;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.12);border:1px solid #e5e7eb;font-size:12px;margin:0 auto;">
+        <div style="padding:14px 16px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;">
+          <span style="font-weight:bold;color:#1f2937;">⚙ AI Settings</span>
+          <span style="margin-left:auto;color:#9ca3af;cursor:pointer;">✕</span>
+        </div>
+        <div style="padding:16px;">
+
+          <div style="margin-bottom:14px;">
+            <label style="display:block;font-size:11px;color:#374151;font-weight:bold;margin-bottom:4px;">API Key</label>
+            <div style="display:flex;gap:6px;">
+              <input type="password" value="sk-ant-•••••••••••••••••" style="flex:1;border:1px solid #d1d5db;border-radius:4px;padding:6px 8px;font-family:monospace;font-size:11px;" />
+              <button title="显示/隐藏" style="border:1px solid #d1d5db;background:#f9fafb;border-radius:4px;padding:4px 8px;cursor:pointer;font-size:11px;">👁</button>
+            </div>
+            <div style="font-size:9px;color:#6b7280;margin-top:3px;">留空使用环境变量 <code>PRISM_ANTHROPIC_API_KEY</code></div>
+          </div>
+
+          <div style="margin-bottom:14px;">
+            <label style="display:block;font-size:11px;color:#374151;font-weight:bold;margin-bottom:4px;">Base URL</label>
+            <input value="https://api.anthropic.com" style="width:100%;border:1px solid #d1d5db;border-radius:4px;padding:6px 8px;font-family:monospace;font-size:11px;box-sizing:border-box;" />
+            <div style="font-size:9px;color:#6b7280;margin-top:3px;">支持 Anthropic 兼容代理</div>
+          </div>
+
+          <div style="margin-bottom:14px;">
+            <label style="display:block;font-size:11px;color:#374151;font-weight:bold;margin-bottom:4px;">Model</label>
+            <input type="text" value="claude-sonnet-4-6" placeholder="claude-sonnet-4-6 / opus-4-8 / haiku-4-5 / 自定义..." style="width:100%;border:1px solid #d1d5db;border-radius:4px;padding:6px 8px;font-family:monospace;font-size:11px;box-sizing:border-box;" />
+            <div style="font-size:9px;color:#6b7280;margin-top:3px;line-height:1.4;">
+              常见值: <code>claude-sonnet-4-6</code> · <code>claude-opus-4-8</code> · <code>claude-haiku-4-5</code>
+            </div>
+          </div>
+
+          <div style="background:#fef9c3;border:1px solid #fbbf24;border-radius:4px;padding:6px 8px;font-size:10px;color:#78350f;margin-bottom:14px;">
+            ⚠ API key 仅存 session 内存,关浏览器即丢;不写服务端磁盘。
+          </div>
+
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button style="border:1px solid #d1d5db;background:#fff;border-radius:4px;padding:6px 12px;cursor:pointer;font-size:11px;">🔌 Test</button>
+            <button style="border:none;background:#a78bfa;color:#fff;border-radius:4px;padding:6px 14px;cursor:pointer;font-size:11px;font-weight:bold;">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🔄 端到端时序(LLM 改字段为例)</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monospace;font-size:11px;line-height:1.6;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+1. 用户在聊天框输入 "把 m-name 改成 订单到应收"
+2. frontend:  new EventSource('/api/ai/chat/stream',
+              { method:'POST', body: JSON.stringify({sid, message}) })
+3. backend:   Assistant.run(sid, message)
+              ├─ 加载 sessions[sid].ai_config + env 默认
+              ├─ 加载 sessions[sid].draft (已有)
+              ├─ 装配 system_prompt = schema_summary + builder_rules + draft_state
+              └─ messages = [draft_state, {role:'user', content: message}]
+4. backend:   调 anthropic.messages.stream(model, system, messages, tools)
+5. backend ← Anthropic: stream text delta + tool_use blocks
+              ├─ text_delta: SSE event {type:'text', content:'好的,我把...'}
+              └─ tool_use:    SSE event {type:'tool_call', name:'update_draft_field', input:{...}}
+6. frontend:  EventSource.onmessage
+              ├─ 收到 text → 追加到聊天气泡 (流式显示)
+              └─ 收到 tool_call → 显示 ⚙ 工具调用日志(展开)
+7. backend:   流结束后,遍历累积的 tool_use:
+              ├─ update_draft_field(path="meta.name", value="订单到应收")
+              │   → 直接改 sessions[sid].draft.meta.name
+              │   → push history (前端 Ctrl+Z 链可用)
+              └─ import_from_text(...)
+                  → 调 prism.builder.build_scenario,写 sessions[sid].draft
+8. backend:   SSE event {type:'done', changes:[{path, value}, ...], tokens_in, tokens_out}
+9. frontend:  收到 done
+              ├─ 弹出 Toast: "已修改 1 处 · Ctrl+Z 撤销"
+              ├─ 调用已有 loadDraft() → 刷新整个表单(同手动改字段后的逻辑)
+              └─ 工具调用日志折叠为"已完成 ✅"
+</pre>
+    </div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:24px;">✅ 这就是项目当前完整状态。看完确认无误,我就进入设计章节(后端模块结构 → REST+SSE 契约 → Tool 目录 → 前端集成 → 安全/测试)。</p>
