@@ -1,0 +1,210 @@
+<h2>方案 A · 服务端 LLM + Tool Use + SSE</h2>
+<p class="subtitle">架构图 + 侧边聊天面板 UI mockup</p>
+
+<div class="section">
+  <h3>📐 架构图(3 层 + 3 数据流)</h3>
+  <div class="mockup">
+    <div class="mockup-header">Architecture · data flow</div>
+    <div class="mockup-body">
+<pre style="font-family:monospace;font-size:13px;line-height:1.5;background:#f8f9fa;padding:16px;border-radius:6px;color:#1f2937">
+
+  ┌──────────────────────────────────────────┐
+  │  Browser (prism/static/app.js + new chat) │
+  │  ┌──────────────────┐  ┌──────────────┐  │
+  │  │ 4-Tab 配置器      │  │ 侧边聊天面板  │  │
+  │  │ (meta/config/    │  │  ↕ SSE      │  │
+  │  │  resources/      │  │  ↕ 工具响应  │  │
+  │  │  steps)          │  │              │  │
+  │  └──────────────────┘  └──────────────┘  │
+  │         ↕ (state 是真相)  ↕               │
+  │  ┌────────────────────────────────────┐  │
+  │  │ 现有的 fetch / WebSocket          │  │
+  │  │  + 新增 SSE 客户端 EventSource    │  │
+  │  └────────────────────────────────────┘  │
+  └─────────────────────┬────────────────────┘
+                        │ HTTP / SSE
+                        ▼
+  ┌──────────────────────────────────────────┐
+  │  prism.server (FastAPI · 扩展)           │
+  │  ┌────────────────────────────────────┐  │
+  │  │  /api/chat/stream  (SSE, 新增)    │  │
+  │  │  /api/draft/{sid}  (已有, 复用)   │  │
+  │  │  /api/captures     (已有)         │  │
+  │  │  /ws/captures      (已有)         │  │
+  │  └────────────────────────────────────┘  │
+  │  ┌────────────────────────────────────┐  │
+  │  │  prism.ai.assistant.Assistant     │  │
+  │  │   ├─ AnthropicProvider (Tool Use) │  │
+  │  │   ├─ Tools:                        │  │
+  │  │   │   update_draft_field           │  │
+  │  │   │   append_step                  │  │
+  │  │   │   remove_user                  │  │
+  │  │   │   diagnose_draft               │  │
+  │  │   │   import_from_text             │  │
+  │  │   │   get_draft_state              │  │
+  │  │   └─ System prompt: schema +       │  │
+  │  │      builder rules (每次必送)      │  │
+  │  └────────────────────────────────────┘  │
+  └─────────────────────┬────────────────────┘
+                        │ HTTPS (出网)
+                        ▼
+  ┌──────────────────────────────────────────┐
+  │  Anthropic API (Claude Sonnet/Opus 4.6)  │
+  │  Messages API · Tool Use · Streaming     │
+  └──────────────────────────────────────────┘
+
+  ⚠ 所有 LLM 调用经过后端,API key 仅在
+    PRISM_ANTHROPIC_API_KEY 环境变量中。
+    captures/draft state 不直接送 LLM;
+    LLM 通过工具按需拉。
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🎨 侧边聊天面板 UI mockup</h3>
+  <div class="mockup">
+    <div class="mockup-header">Preview: Web UI with right-side chat panel</div>
+    <div class="mockup-body" style="background:#e5e7eb;padding:0;border-radius:8px;overflow:hidden;">
+      <!-- 顶部栏 -->
+      <div style="background:#fff;padding:8px 12px;border-bottom:1px solid #d1d5db;display:flex;align-items:center;gap:8px;font-size:11px;">
+        <span style="background:#a78bfa;color:#fff;padding:2px 8px;border-radius:10px;">● prism</span>
+        <span style="background:#fbbf24;color:#000;padding:2px 8px;border-radius:4px;font-weight:bold;">SCENARIO ID</span>
+        <span style="font-family:monospace;color:#374151;">sc_payment_flow</span>
+        <span style="flex:1;"></span>
+        <span style="border:1px solid #d1d5db;padding:2px 6px;border-radius:3px;">↶</span>
+        <span style="border:1px solid #d1d5db;padding:2px 6px;border-radius:3px;">↷</span>
+        <span style="border:1px solid #d1d5db;padding:2px 6px;border-radius:3px;">👁 只读 YAML</span>
+      </div>
+
+      <!-- 标签栏 -->
+      <div style="background:#fff;padding:6px 12px;border-bottom:1px solid #d1d5db;display:flex;gap:6px;font-size:11px;">
+        <span style="background:#ede9fe;color:#5b21b6;padding:4px 10px;border-radius:6px;">① 元信息</span>
+        <span style="background:#f3f4f6;color:#6b7280;padding:4px 10px;border-radius:6px;">② 配置</span>
+        <span style="background:#f3f4f6;color:#6b7280;padding:4px 10px;border-radius:6px;">③ 资源</span>
+        <span style="background:#f3f4f6;color:#6b7280;padding:4px 10px;border-radius:6px;">④ Steps</span>
+      </div>
+
+      <!-- 主区域:左表单 + 右聊天 -->
+      <div style="display:flex;height:380px;">
+
+        <!-- 左侧:配置表单 -->
+        <div style="flex:1;background:#fff;padding:14px;overflow:auto;border-right:1px solid #d1d5db;">
+          <h4 style="margin:0 0 8px;color:#5b21b6;">① 用例元信息</h4>
+          <div style="font-size:10px;color:#6b7280;margin-bottom:10px;">Agent 已根据最近一次捕获推断,均可修改。</div>
+          <div style="margin-bottom:6px;font-size:11px;color:#374151;"><b>name</b> *</div>
+          <div style="border:1px solid #fbbf24;background:#fef9c3;padding:4px 8px;border-radius:3px;font-size:11px;margin-bottom:10px;">
+            订单到应收闭环 <span style="font-size:9px;color:#b91c1c;">← LLM 刚改的(高亮)</span>
+          </div>
+          <div style="margin-bottom:6px;font-size:11px;color:#374151;"><b>description</b></div>
+          <div style="border:1px solid #d1d5db;background:#fff;padding:4px 8px;border-radius:3px;font-size:11px;margin-bottom:10px;color:#9ca3af;">
+            验证从下单到应收的完整链路...</div>
+          <div style="margin-bottom:6px;font-size:11px;color:#374151;"><b>module</b></div>
+          <div style="border:1px solid #d1d5db;background:#fff;padding:4px 8px;border-radius:3px;font-size:11px;margin-bottom:10px;">
+            settlement</div>
+          <div style="margin-bottom:6px;font-size:11px;color:#374151;"><b>services</b></div>
+          <div style="border:1px solid #d1d5db;background:#fff;padding:4px 8px;border-radius:3px;font-size:11px;font-family:monospace;margin-bottom:10px;">
+            tidb-test-service → https://fin-tidb.21eflag.com/</div>
+          <div style="border:1px solid #10b981;background:#d1fae5;padding:4px 8px;border-radius:3px;font-size:11px;font-family:monospace;">
+            auth-svc → https://auth.21eflag.com/ <span style="font-size:9px;color:#065f46;">← LLM 新加的</span>
+          </div>
+        </div>
+
+        <!-- 右侧:聊天面板 -->
+        <div style="width:340px;background:#f9fafb;display:flex;flex-direction:column;">
+          <!-- 头部 -->
+          <div style="background:#fff;padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:12px;font-weight:bold;color:#1f2937;display:flex;align-items:center;gap:6px;">
+            <span>🤖</span> prism Assistant
+            <span style="margin-left:auto;font-size:9px;background:#d1fae5;color:#065f46;padding:1px 6px;border-radius:8px;">Claude Sonnet</span>
+          </div>
+
+          <!-- 对话流 -->
+          <div style="flex:1;padding:12px;overflow:auto;font-size:11px;">
+            <!-- User msg -->
+            <div style="margin-bottom:10px;display:flex;justify-content:flex-end;">
+              <div style="max-width:80%;background:#a78bfa;color:#fff;padding:6px 10px;border-radius:8px;">
+                把 name 改成"订单到应收闭环",module 改成 settlement,再加一个 auth-svc 服务指向 https://auth.21eflag.com/
+              </div>
+            </div>
+
+            <!-- LLM reasoning(展开态) -->
+            <div style="margin-bottom:10px;background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:6px 10px;">
+              <div style="color:#6b7280;font-size:10px;margin-bottom:4px;">⚙ 工具调用</div>
+              <div style="font-family:monospace;font-size:10px;color:#374151;background:#f3f4f6;padding:4px;border-radius:3px;">
+                update_draft_field(path="meta.name", value="订单到应收闭环")<br>
+                update_draft_field(path="meta.module", value="settlement")<br>
+                append_service(name="auth-svc", url="...")</div>
+            </div>
+
+            <!-- LLM reply -->
+            <div style="margin-bottom:10px;display:flex;justify-content:flex-start;">
+              <div style="max-width:80%;background:#fff;border:1px solid #e5e7eb;color:#1f2937;padding:6px 10px;border-radius:8px;">
+                已修改 3 处 ✅
+                <ul style="margin:4px 0 0 16px;padding:0;color:#374151;font-size:10px;">
+                  <li><code>meta.name</code> → "订单到应收闭环"</li>
+                  <li><code>meta.module</code> → "settlement"</li>
+                  <li><code>services</code> 新增 auth-svc</li>
+                </ul>
+                <span style="font-size:9px;color:#9ca3af;display:block;margin-top:4px;">Ctrl+Z 可撤销全部</span>
+              </div>
+            </div>
+
+            <!-- User msg 2 -->
+            <div style="margin-bottom:10px;display:flex;justify-content:flex-end;">
+              <div style="max-width:80%;background:#a78bfa;color:#fff;padding:6px 10px;border-radius:8px;">
+                这个 scenario 有哪些明显的问题?
+              </div>
+            </div>
+
+            <!-- LLM 诊断(流式状态) -->
+            <div style="display:flex;justify-content:flex-start;">
+              <div style="max-width:80%;background:#fff;border:1px solid #e5e7eb;color:#1f2937;padding:6px 10px;border-radius:8px;">
+                <span style="color:#9ca3af;">诊断中</span>
+                <span style="display:inline-block;width:6px;height:6px;background:#9ca3af;border-radius:50%;margin-left:2px;animation:pulse 1s infinite;"></span>
+                <span style="display:inline-block;width:6px;height:6px;background:#9ca3af;border-radius:50%;margin-left:2px;animation:pulse 1s infinite 0.2s;"></span>
+                <span style="display:inline-block;width:6px;height:6px;background:#9ca3af;border-radius:50%;margin-left:2px;animation:pulse 1s infinite 0.4s;"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 输入框 -->
+          <div style="background:#fff;padding:8px;border-top:1px solid #e5e7eb;display:flex;gap:6px;align-items:flex-end;">
+            <textarea placeholder="告诉 prism 助手下一步要做什么..." rows="2" style="flex:1;border:1px solid #d1d5db;border-radius:6px;padding:6px;font-size:11px;resize:none;font-family:inherit;"></textarea>
+            <button style="background:#a78bfa;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:11px;cursor:pointer;">发送 ↵</button>
+          </div>
+          <div style="background:#f9fafb;padding:4px 10px;font-size:9px;color:#9ca3af;border-top:1px solid #e5e7eb;">
+            tokens: 1240 in / 380 out · Ctrl+Enter 发送
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>📋 关键设计点</h3>
+  <div class="pros-cons">
+    <div class="pros">
+      <h4>✅ 这样设计的好处</h4>
+      <ul>
+        <li>API key 不出后端,符合企业安全规范</li>
+        <li>draft state 本就在 server,工具直接改,session 隔离天然成立</li>
+        <li>SSE 文本流体验好,工具调用统一在服务端,前端不需要 SDK</li>
+        <li>撤销完全靠现有 Ctrl+Z,不破坏既有 UX</li>
+        <li>对齐 Gimbal 已有的 <code>AssistantBase</code> 接口约定</li>
+      </ul>
+    </div>
+    <div class="cons">
+      <h4>⚠ 已知约束</h4>
+      <ul>
+        <li>需要出网到 Anthropic;离线/隔离网环境不可用</li>
+        <li>每次会话要重新拉 schema+builder rules 进 system prompt (~10 KB)</li>
+        <li>工具粒度需谨慎:太粗 LLM 容易改坏,太细调用次数爆炸</li>
+        <li>无多轮记忆(MVP),聊完一轮就丢上下文,后续加</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:24px;">看完后,告诉我:这个架构 OK?或者哪里要改?</p>

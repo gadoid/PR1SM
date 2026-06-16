@@ -1,0 +1,129 @@
+<h2>AI 配置面板(新增)</h2>
+<p class="subtitle">API key / Base URL / 模型名 都做成可在 UI 调整,覆盖环境变量默认</p>
+
+<div class="section">
+  <div class="mockup">
+    <div class="mockup-header">侧边聊天面板 + 打开的 AI Settings 对话框</div>
+    <div class="mockup-body" style="background:#e5e7eb;padding:0;border-radius:8px;overflow:hidden;">
+
+      <!-- 顶部 + 标签栏 简略 -->
+      <div style="background:#fff;padding:8px 12px;border-bottom:1px solid #d1d5db;display:flex;align-items:center;gap:8px;font-size:11px;">
+        <span style="background:#a78bfa;color:#fff;padding:2px 8px;border-radius:10px;">● prism</span>
+        <span style="font-family:monospace;color:#374151;">sc_payment_flow</span>
+        <span style="flex:1;"></span>
+        <span style="border:1px solid #d1d5db;padding:2px 6px;border-radius:3px;">↶</span>
+        <span style="border:1px solid #d1d5db;padding:2px 6px;border-radius:3px;">↷</span>
+      </div>
+
+      <!-- 主区 -->
+      <div style="display:flex;height:480px;">
+        <div style="flex:1;background:#f9fafb;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:11px;">
+          ← 配置器主区(已模糊)
+        </div>
+
+        <!-- 右侧聊天面板 -->
+        <div style="width:340px;background:#f9fafb;display:flex;flex-direction:column;border-left:1px solid #d1d5db;">
+          <div style="background:#fff;padding:10px 14px;border-bottom:1px solid #e5e7eb;font-size:12px;font-weight:bold;color:#1f2937;display:flex;align-items:center;gap:6px;">
+            <span>🤖</span> prism Assistant
+            <span style="margin-left:auto;display:flex;gap:4px;align-items:center;">
+              <span style="font-size:9px;background:#d1fae5;color:#065f46;padding:1px 6px;border-radius:8px;">Sonnet</span>
+              <!-- ⚙ 齿轮按钮 -->
+              <button title="AI Settings" style="background:#f3f4f6;border:1px solid #d1d5db;border-radius:4px;padding:2px 6px;cursor:pointer;font-size:11px;">⚙</button>
+            </span>
+          </div>
+          <div style="flex:1;padding:12px;color:#9ca3af;font-size:11px;display:flex;align-items:center;justify-content:center;">
+            (聊天历史略)
+          </div>
+        </div>
+
+        <!-- 模态 Settings 对话框 -->
+        <div style="position:absolute;right:40px;top:120px;width:380px;background:#fff;border-radius:10px;box-shadow:0 20px 50px rgba(0,0,0,0.25);border:1px solid #e5e7eb;font-size:12px;">
+          <div style="padding:14px 16px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;">
+            <span style="font-weight:bold;color:#1f2937;">⚙ AI Settings</span>
+            <span style="margin-left:auto;color:#9ca3af;cursor:pointer;">✕</span>
+          </div>
+          <div style="padding:16px;">
+
+            <div style="margin-bottom:14px;">
+              <label style="display:block;font-size:11px;color:#374151;font-weight:bold;margin-bottom:4px;">API Key</label>
+              <div style="display:flex;gap:6px;">
+                <input type="password" value="sk-ant-•••••••••••••••••" style="flex:1;border:1px solid #d1d5db;border-radius:4px;padding:6px 8px;font-family:monospace;font-size:11px;" />
+                <button title="显示/隐藏" style="border:1px solid #d1d5db;background:#f9fafb;border-radius:4px;padding:4px 8px;cursor:pointer;font-size:11px;">👁</button>
+              </div>
+              <div style="font-size:9px;color:#6b7280;margin-top:3px;">留空则使用环境变量 <code>PRISM_ANTHROPIC_API_KEY</code></div>
+            </div>
+
+            <div style="margin-bottom:14px;">
+              <label style="display:block;font-size:11px;color:#374151;font-weight:bold;margin-bottom:4px;">Base URL</label>
+              <input value="https://api.anthropic.com" style="width:100%;border:1px solid #d1d5db;border-radius:4px;padding:6px 8px;font-family:monospace;font-size:11px;box-sizing:border-box;" />
+              <div style="font-size:9px;color:#6b7280;margin-top:3px;">支持 Anthropic 兼容代理(如企业内部网关)</div>
+            </div>
+
+            <div style="margin-bottom:14px;">
+              <label style="display:block;font-size:11px;color:#374151;font-weight:bold;margin-bottom:4px;">Model</label>
+              <select style="width:100%;border:1px solid #d1d5db;border-radius:4px;padding:6px 8px;font-size:11px;box-sizing:border-box;background:#fff;">
+                <option>claude-sonnet-4-6 (默认,推荐)</option>
+                <option>claude-opus-4-8 (慢但最准)</option>
+                <option>claude-haiku-4-5 (快,适合诊断)</option>
+                <option>自定义...</option>
+              </select>
+            </div>
+
+            <div style="background:#fef9c3;border:1px solid #fbbf24;border-radius:4px;padding:6px 8px;font-size:10px;color:#78350f;margin-bottom:14px;">
+              ⚠ API key 仅存于本次会话的内存中,关闭浏览器标签即丢失;不会写入服务端磁盘。
+            </div>
+
+            <div style="display:flex;gap:8px;justify-content:flex-end;">
+              <button style="border:1px solid #d1d5db;background:#fff;border-radius:4px;padding:6px 12px;cursor:pointer;font-size:11px;">🔌 Test</button>
+              <button style="border:none;background:#a78bfa;color:#fff;border-radius:4px;padding:6px 14px;cursor:pointer;font-size:11px;font-weight:bold;">Save</button>
+            </div>
+
+            <div id="test-result" style="margin-top:8px;font-size:10px;color:#10b981;display:none;">
+              ✅ 连接成功 · 模型 claude-sonnet-4-6 · 延迟 320ms
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🔧 配置优先级</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monospace;font-size:12px;line-height:1.6;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+每个 session 的最终配置 = 后端 env 默认 ⨯ UI 覆盖
+
+PRISM_ANTHROPIC_API_KEY     ← 默认 API key (env)
+PRISM_ANTHROPIC_BASE_URL    ← 默认 base URL (env, 默认 https://api.anthropic.com)
+PRISM_ANTHROPIC_MODEL       ← 默认模型 (env, 默认 claude-sonnet-4-6)
+
+UI Settings 对话框填了 → 覆盖对应字段
+留空则继承 env 默认
+
+会话内有效,关闭浏览器/重启服务即重置
+后端不持久化,不写文件,不写日志(避免泄露)
+</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>🔌 新增的 3 个后端端点</h3>
+  <div class="mockup">
+    <div class="mockup-body" style="padding:14px 18px;">
+<pre style="font-family:monospace;font-size:12px;line-height:1.6;background:#f8f9fa;padding:14px;border-radius:6px;color:#1f2937;margin:0;">
+GET    /api/ai/config             → 返回 {base_url, model} (key 不返回)
+POST   /api/ai/config             → 接受 {api_key?, base_url?, model?}
+                                    仅写内存 sessions[sid]['ai_config']
+POST   /api/ai/test               → 用当前配置 ping 一次,返回 {ok, model, latency_ms}
+
+(原有端点不动)
+</pre>
+    </div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:24px;">OK 这个设置面板长这样?留空走 env 默认 + UI 覆盖、key 不持久化,可以吗?</p>
