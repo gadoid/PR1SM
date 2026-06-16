@@ -33,6 +33,13 @@
     <button class="topbar-btn" id="help-toggle" type="button" title="帮助 (?)" aria-label="帮助">
       <i class="ti ti-help" aria-hidden="true"></i>
     </button>
+    <button class="topbar-btn" id="ai-api-top" type="button" title="AI API 配置" aria-label="AI API 配置">
+      <i class="ti ti-key" aria-hidden="true"></i>
+      <span id="ai-api-top-status" class="ai-api-status-dot" data-state="unset" aria-hidden="true"></span>
+    </button>
+    <button class="topbar-btn" id="ai-toggle-top" type="button" title="AI 助手" aria-label="AI 助手">
+      <i class="ti ti-robot" aria-hidden="true"></i>
+    </button>
     <button class="yaml-toggle" id="yaml-toggle" type="button" aria-label="打开 YAML 预览">
       <i class="ti ti-eye" aria-hidden="true"></i> 只读 YAML
     </button>
@@ -312,9 +319,102 @@
     </div>
   </div>
 
+  <!-- AI 侧边聊天面板(阶段 3) -->
+  <aside class="ai-chat" id="ai-chat" hidden aria-label="AI 助手">
+    <header class="ai-chat-head">
+      <span class="ai-chat-title">
+        <i class="ti ti-robot" aria-hidden="true"></i>
+        <span>AI 助手</span>
+      </span>
+      <span class="ai-chat-status" id="ai-chat-status" data-state="idle">未配置</span>
+      <button class="ai-chat-icon-btn" id="ai-chat-settings" type="button" title="AI 设置" aria-label="AI 设置">
+        <i class="ti ti-settings" aria-hidden="true"></i>
+      </button>
+      <button class="ai-chat-icon-btn" id="ai-chat-toggle" type="button" title="收起" aria-label="收起">
+        <i class="ti ti-chevron-right" aria-hidden="true"></i>
+      </button>
+    </header>
+    <div class="ai-chat-log" id="ai-chat-log" role="log" aria-live="polite" aria-atomic="false">
+      <!-- 消息由 chat.js 注入 -->
+    </div>
+    <form class="ai-chat-form" id="ai-chat-form" autocomplete="off">
+      <textarea class="ai-chat-input" id="ai-chat-input" rows="2"
+        placeholder="告诉 AI 你想改什么…  Enter 发送  ·  Shift+Enter 换行  ·  Esc 取消"></textarea>
+      <button class="ai-chat-send" id="ai-chat-send" type="submit" aria-label="发送消息">
+        <i class="ti ti-send" aria-hidden="true"></i>
+        <span class="ai-btn-label">发送</span>
+        <kbd class="ai-btn-kbd">Enter</kbd>
+      </button>
+      <button class="ai-chat-stop" id="ai-chat-stop" type="button" hidden aria-label="停止生成">
+        <i class="ti ti-player-stop" aria-hidden="true"></i>
+        <span class="ai-btn-label">停止</span>
+        <kbd class="ai-btn-kbd">Esc</kbd>
+      </button>
+    </form>
+  </aside>
+
+  <!-- AI 收起状态下的浮动按钮 -->
+  <button class="ai-chat-fab" id="ai-chat-fab" type="button" hidden title="打开 AI 助手" aria-label="打开 AI 助手">
+    <i class="ti ti-robot" aria-hidden="true"></i>
+  </button>
+
+  <!-- AI 设置模态(凭据 / 模型 / 端点) -->
+  <div class="modal" id="ai-settings-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ai-settings-title">
+    <div class="modal-box ai-settings-box">
+      <header>
+        <span id="ai-settings-title">AI 设置</span>
+        <button id="ai-settings-close" type="button" aria-label="关闭">×</button>
+      </header>
+      <div class="ai-settings-body">
+        <p class="hint">API Key 仅存于服务端内存,关闭 server 即失效;不会写入磁盘或日志。</p>
+
+        <div class="ai-key-status" id="ai-cfg-key-status" data-state="unset">
+          <span class="ai-key-status-dot" aria-hidden="true"></span>
+          <span class="ai-key-status-text">检测中…</span>
+        </div>
+
+        <div class="field-row">
+          <label for="ai-cfg-provider">Provider</label>
+          <select class="fin" id="ai-cfg-provider">
+            <option value="minimax">minimax (默认 · Anthropic 兼容)</option>
+            <option value="anthropic">anthropic (官方网关)</option>
+            <option value="mock">mock (本地规则,不连 LLM)</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <label for="ai-cfg-base-url">Base URL</label>
+          <input class="fin" id="ai-cfg-base-url" placeholder="https://api.minimaxi.com/anthropic" />
+        </div>
+        <div class="field-row">
+          <label for="ai-cfg-model">Model</label>
+          <input class="fin" id="ai-cfg-model" placeholder="MiniMax-M3" />
+        </div>
+        <div class="field-row">
+          <label for="ai-cfg-api-key">API Key</label>
+          <input class="fin" id="ai-cfg-api-key" type="password" placeholder="sk-…  (留空表示使用服务端默认值)" autocomplete="off" />
+        </div>
+
+        <div class="ai-settings-row">
+          <span class="ai-settings-source" id="ai-cfg-source">来源:—</span>
+          <span class="spacer"></span>
+          <button class="btn-secondary" id="ai-cfg-test" type="button">测试连接</button>
+        </div>
+        <div class="ai-settings-test-result" id="ai-cfg-test-result" hidden></div>
+      </div>
+      <footer>
+        <button class="btn-secondary" id="ai-cfg-clear" type="button" title="清空本会话凭据">清空</button>
+        <span class="spacer"></span>
+        <button class="btn-secondary" id="ai-cfg-cancel" type="button">取消</button>
+        <button class="btn-primary" id="ai-cfg-save" type="button">保存</button>
+      </footer>
+    </div>
+  </div>
+
   <!-- Toast 容器 -->
   <div class="toast-host" id="toast-host" aria-live="polite" aria-atomic="false"></div>
 
   <script src="/static/app.js"></script>
+  <script src="/static/ai-settings.js"></script>
+  <script src="/static/chat.js"></script>
 </body>
 </html>

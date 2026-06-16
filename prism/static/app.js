@@ -172,13 +172,100 @@ function undo() {
   const prev = state.undoStack[state.undoStack.length - 1];
   restoreSnapshot(prev);
   toast('已撤销', 'info', 1200);
+  // 同步 server(阶段 2 集成):让服务端 history 与客户端一致
+  if (window.prism?.syncUndo) {
+    window.prism.syncUndo().catch(() => {});
+  }
 }
+
+// prism 命名空间(供 chat.js / ai-settings.js / 阶段 3 接入)
+window.prism = window.prism || {};
+window.prism.sessionId = () => state.sessionId;
+window.prism.refresh = async function () {
+  // 重新拉 draft 并重渲染(LLM 改完字段后调用)
+  if (typeof loadDraft === 'function') await loadDraft();
+};
+window.prism.flashField = function (path, oldValue, newValue) {
+  // 字段高亮:dot-path → DOM 元素
+  // 服务/用户/资源/step 列表改动时,泛闪整个容器
+  const MAP = {
+    'meta.name': () => $('m-name'),
+    'meta.description': () => $('m-desc'),
+    'meta.module': () => $('m-module'),
+    'meta.scenarioId': () => $('m-sid'),
+    'meta.priority': () => $('m-priority'),
+    'meta.tags': () => $('m-tags'),
+    'meta.author': () => $('m-author'),
+    'meta.owner': () => $('m-owner'),
+    'meta.version': () => $('m-version'),
+    'meta.expire': () => $('m-expire'),
+    'meta.requirementRef': () => $('m-req'),
+    'tags': () => $('m-tags'),
+    'services': () => $('services'),
+    'users': () => $('users'),
+    'resources': () => $('resource-list'),
+    'steps': () => $('step-list'),
+    'timePolicy.kind': () => $('tp-kind'),
+    'timePolicy.seconds': () => $('tp-seconds'),
+    'timePolicy.retry': () => $('tp-retry'),
+    'timePolicy.setup': () => $('tp-setup'),
+    'timePolicy.teardown': () => $('tp-teardown'),
+    'retry.max': () => $('tp-retry-max'),
+    'retry.backoff': () => $('tp-retry-backoff'),
+    'retry.on': () => $('tp-retry-on'),
+  };
+  let target = MAP[path] ? MAP[path]() : null;
+  if (!target) {
+    // 1) 直接 data-field
+    target = document.querySelector(`[data-field="${path}"]`);
+  }
+  if (!target) {
+    // 2) services[0] / users[1] 这种 → 闪整个列表容器
+    const m = String(path).match(/^(services|users|resources|steps)\[\d+\]/);
+    if (m) {
+      const container = m[1] === 'steps' ? $('step-list')
+                      : m[1] === 'resources' ? $('resource-list')
+                      : m[1] === 'users' ? $('users')
+                      : $('services');
+      target = container;
+    }
+  }
+  if (!target) return;
+  const el = Array.isArray(target) ? target[0] : target;
+  el.classList.remove('llm-flash');
+  void el.offsetWidth;  // 强制 reflow 重启动画
+  el.classList.add('llm-flash');
+  setTimeout(() => { try { el.classList.remove('llm-flash'); } catch (_) {} }, 2600);
+};
+window.prism.syncUndo = async function () {
+  if (!state.sessionId) return;
+  try {
+    const r = await fetch(`/api/draft/${encodeURIComponent(state.sessionId)}/undo`, { method: 'POST' });
+    if (r.status === 409) return;  // 服务端无可撤销历史,客户端兜底
+    if (!r.ok) throw new Error(`undo http ${r.status}`);
+  } catch (e) {
+    console.warn('syncUndo failed', e);
+  }
+};
+window.prism.syncRedo = async function () {
+  if (!state.sessionId) return;
+  try {
+    const r = await fetch(`/api/draft/${encodeURIComponent(state.sessionId)}/redo`, { method: 'POST' });
+    if (r.status === 409) return;
+    if (!r.ok) throw new Error(`redo http ${r.status}`);
+  } catch (e) {
+    console.warn('syncRedo failed', e);
+  }
+};
 function redo() {
   if (!state.redoStack.length) { toast('没有可重做的操作', 'info'); return; }
   const next = state.redoStack.pop();
   state.undoStack.push(next);
   restoreSnapshot(next);
   toast('已重做', 'info', 1200);
+  if (window.prism?.syncRedo) {
+    window.prism.syncRedo().catch(() => {});
+  }
 }
 
 // ── Tab 切换 ─────────────────────────────────────────────

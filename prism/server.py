@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import os
 import tempfile
@@ -23,9 +24,23 @@ from typing import Any, Optional
 
 import yaml
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+
+# AI 错误类型(用于 SSE 流错误分类)
+try:
+    from prism.ai.errors import (
+        AIError,
+        ProviderError as _ProviderError,
+        AuthInvalidKeyError as _AuthInvalidKeyError,
+        RateLimitError as _RateLimitError,
+        NetworkError as _NetworkError,
+        ConfigError,
+        NoAPIKeyError as _NoAPIKeyError,
+    )
+except ImportError:  # 极端情况下 ai 包不可用,定义占位
+    _ProviderError = _NetworkError = AIError = ConfigError = _AuthInvalidKeyError = _RateLimitError = _NoAPIKeyError = Exception  # type: ignore[misc,assignment]
 
 from prism.builder import (
     AuthDraft,
@@ -52,6 +67,15 @@ _loop: Optional[asyncio.AbstractEventLoop] = None
 
 # session_id → ScenarioDraft(draft 状态) ;session_id 也可绑 captures 列表
 sessions: dict[str, dict[str, Any]] = {}
+
+# 默认 provider 名称:
+# - 真实业务场景用 'minimax'(anthropic 兼容网关);这是阶段 4 已接入的 provider
+# - 开发 / 测试 / CI 用 'mock'(不连真实 LLM,按关键词做规则式回应)
+# - 直连 Anthropic 用 'anthropic'(需要 PRISM_ANTHROPIC_API_KEY 直连官方网关)
+# 优先级:环境变量 > 'minimax'(业务默认)
+# 注意:即使 PRISM_AI_PROVIDER 设了,缺少 API Key 时 stream() 会立即 raise NoAPIKeyError,
+# 前端会看到清晰的 "请配置 API Key" 提示,并自动弹出设置模态。
+_DEFAULT_AI_PROVIDER = os.environ.get("PRISM_AI_PROVIDER", "minimax")
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -281,8 +305,16 @@ def _ensure_session(session_id: str) -> dict[str, Any]:
         sessions[session_id] = {
             "draft": DraftIn().model_dump(),
             "created_at": time.time(),
+            "ai_config": None,  # type: ignore[assignment]  # Optional[AIConfig]
+            "history": [],        # list[dict] 快照栈
+            "redo_stack": [],     # list[dict]
         }
-    return sessions[session_id]
+    sess = sessions[session_id]
+    # 兼容老 session dict:补缺失字段
+    sess.setdefault("ai_config", None)
+    sess.setdefault("history", [])
+    sess.setdefault("redo_stack", [])
+    return sess
 
 
 @app.get("/api/draft/{session_id}")
@@ -292,7 +324,13 @@ def get_draft(session_id: str) -> dict[str, Any]:
 
 @app.put("/api/draft/{session_id}")
 def put_draft(session_id: str, payload: DraftIn) -> dict[str, str]:
-    sessions[session_id] = {"draft": payload.model_dump(), "updated_at": time.time()}
+    # 保留 ai_config / history / redo_stack,只更新 draft
+    sess = _ensure_session(session_id)
+    sess["draft"] = payload.model_dump()
+    sess["updated_at"] = time.time()
+    # PUT 会冲掉 history(用户主动覆盖整个 draft,旧历史无意义)
+    sess["history"] = []
+    sess["redo_stack"] = []
     return {"status": "ok", "session_id": session_id}
 
 
@@ -342,6 +380,217 @@ async def ws_captures(ws: WebSocket) -> None:
         pass
     finally:
         ws_clients.discard(ws)
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# AI 端点(阶段 1:骨架 + MockProvider;阶段 4 切 anthropic SDK)
+# ────────────────────────────────────────────────────────────────────────────
+
+
+def _get_ai_assistant(provider_name: str = "") -> Any:
+    """按需构造 Assistant(provider 缓存避免每次重建)。"""
+    from prism.ai import (
+        AIConfig,
+        Assistant,
+        build_default_registry,
+        get_provider,
+    )
+
+    name = provider_name or _DEFAULT_AI_PROVIDER
+    sess_cfg = _ensure_session("__ai_default__")  # 占位 sid,实际走 ai_config 注入
+    ai_cfg = sess_cfg.get("ai_config") or AIConfig()
+    provider = get_provider(name, ai_cfg)
+    return Assistant(provider=provider, registry=build_default_registry(), history_sink=_history_sink)
+
+
+def _history_sink(sid: str, before: dict[str, Any], after: dict[str, Any]) -> None:
+    """Assistant 调成功后的 history 写入。"""
+    if sid not in sessions:
+        return
+    sessions[sid].setdefault("history", []).append(before)
+    # 成功推入 → 清空 redo
+    sessions[sid]["redo_stack"] = []
+
+
+@app.get("/api/ai/config")
+def get_ai_config(session: str = Query(...)) -> dict[str, Any]:
+    """设计文档 §5.2:返回脱敏配置 + env 默认 + 当前 provider。"""
+    from prism.ai import config_source, resolve_config
+
+    sess = _ensure_session(session)
+    sess_cfg = sess.get("ai_config")
+    effective = resolve_config(sess_cfg)
+    env_cfg = _env_default()
+    return {
+        "source": config_source(sess_cfg),
+        "provider": sess.get("ai_provider") or _DEFAULT_AI_PROVIDER,
+        **effective.to_public_dict(),
+        "env": env_cfg.to_public_dict(),
+    }
+
+
+def _env_default() -> Any:
+    from prism.ai import env_default_config
+
+    return env_default_config()
+
+
+@app.post("/api/ai/config")
+def post_ai_config(payload: dict[str, Any], session: str = Query(...)) -> dict[str, str]:
+    """设计文档 §5.3:更新 session ai_config;null 字段=清除该字段(回 env 默认);缺省字段=保留原值。
+
+    支持 provider 字段:"mock" / "anthropic" / "minimax",用于单 session 切换。
+    """
+    from prism.ai import AIConfig, AIConfigUpdate
+
+    sess = _ensure_session(session)
+    try:
+        update = AIConfigUpdate.model_validate(payload)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    cur = sess.get("ai_config") or AIConfig()
+
+    # 显式 null = 清除该字段(回 env 默认);缺省(键不存在)=保留原值。
+    def _explicit(field: str, parsed_value: Any) -> Any:
+        if field in payload and payload[field] is None:
+            return None  # 显式 null → 清空
+        if field in payload and payload[field] != "":
+            return parsed_value  # 显式新值 → 用新值
+        return getattr(cur, field)  # 未传 → 保留原值
+
+    new_cfg = AIConfig(
+        api_key=_explicit("api_key", update.api_key),
+        base_url=_explicit("base_url", update.base_url),
+        model=_explicit("model", update.model),
+    )
+    # 字段全空(全 None / 全 "" ) → 等价 None(回 env)
+    if not (new_cfg.api_key or new_cfg.base_url or new_cfg.model):
+        sess["ai_config"] = None
+    else:
+        sess["ai_config"] = new_cfg
+
+    # provider 是 session 级覆盖(无 env 默认的概念,None = 回 _DEFAULT_AI_PROVIDER)
+    if "provider" in payload:
+        sess["ai_provider"] = update.provider  # None = 回默认
+    return {"status": "ok", "source": "session"}
+
+
+@app.post("/api/ai/test")
+def post_ai_test(session: str = Query(...)) -> dict[str, Any]:
+    """设计文档 §5.4:连通性测试(用当前 session 的 provider)。"""
+    from prism.ai import resolve_config
+
+    sess = _ensure_session(session)
+    eff = resolve_config(sess.get("ai_config"))
+    provider_name = sess.get("ai_provider") or _DEFAULT_AI_PROVIDER
+    from prism.ai import get_provider
+
+    provider = get_provider(provider_name, eff)
+    import asyncio
+
+    try:
+        loop = asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+    return loop.run_until_complete(provider.test())
+
+
+@app.post("/api/ai/chat/stream")
+async def post_ai_chat_stream(payload: dict[str, Any]) -> StreamingResponse:
+    """设计文档 §5.5:SSE 流。"""
+    from fastapi.responses import StreamingResponse as _SR
+
+    from prism.ai import AIConfig, Assistant, build_default_registry, get_provider, resolve_config
+
+    sid = payload.get("sid") or ""
+    user_msg = payload.get("message") or ""
+    if not sid or not isinstance(sid, str):
+        raise HTTPException(status_code=400, detail="sid 必填")
+    if not user_msg.strip():
+        raise HTTPException(status_code=400, detail="message 必填且非空")
+
+    sess = _ensure_session(sid)
+    eff = resolve_config(sess.get("ai_config"))
+    provider_name = sess.get("ai_provider") or _DEFAULT_AI_PROVIDER
+
+    # draft 必须是 dict(tool 直接改)
+    draft = sess["draft"]
+    if not isinstance(draft, dict):
+        # 兼容老 session 是 Pydantic 的情况
+        try:
+            draft = dict(draft)
+        except Exception:  # noqa: BLE001
+            draft = DraftIn().model_dump()
+        sess["draft"] = draft
+
+    provider = get_provider(provider_name, eff)
+    assistant = Assistant(
+        provider=provider,
+        registry=build_default_registry(),
+        history_sink=_history_sink,
+    )
+
+    async def event_iter():
+        try:
+            async for evt in assistant.run(sid=sid, user_msg=user_msg, draft=draft, ai_config=eff):
+                yield evt.sse_encode()
+        except _NoAPIKeyError as e:
+            # 缺 API Key → 显式 code,前端自动弹出设置模态
+            from prism.ai.streaming import StreamEvent
+            msg = (e.message if getattr(e, "message", None) else None) or "缺少 API Key,请先在 AI 设置中填写"
+            yield StreamEvent("error", {"code": "no_key", "message": msg, "recoverable": True}).sse_encode()
+        except _AuthInvalidKeyError as e:
+            from prism.ai.streaming import StreamEvent
+            yield StreamEvent("error", {"code": "auth_invalid_key", "message": str(e), "recoverable": False}).sse_encode()
+        except _RateLimitError as e:
+            from prism.ai.streaming import StreamEvent
+            yield StreamEvent("error", {"code": "rate_limited", "message": str(e), "recoverable": True}).sse_encode()
+        except _NetworkError as e:
+            from prism.ai.streaming import StreamEvent
+            yield StreamEvent("error", {"code": "network_error", "message": str(e), "recoverable": True}).sse_encode()
+        except _ProviderError as e:
+            from prism.ai.streaming import StreamEvent
+            yield StreamEvent("error", {"code": "provider_error", "message": str(e), "recoverable": False}).sse_encode()
+        except Exception as e:  # noqa: BLE001
+            from prism.ai.streaming import StreamEvent
+            err = StreamEvent("error", {"code": "internal_error", "message": str(e), "recoverable": False})
+            yield err.sse_encode()
+
+    return _SR(
+        event_iter(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.post("/api/draft/{session_id}/undo")
+def undo_draft(session_id: str) -> dict[str, Any]:
+    """阶段 2 预留:history 栈弹一版。"""
+    sess = _ensure_session(session_id)
+    history = sess.get("history", [])
+    if not history:
+        raise HTTPException(status_code=409, detail="无可撤销历史")
+    sess["redo_stack"].append(copy.deepcopy(sess["draft"]))
+    prev = history.pop()
+    sess["draft"] = prev
+    return {"status": "ok", "session_id": session_id, "history_size": len(history)}
+
+
+@app.post("/api/draft/{session_id}/redo")
+def redo_draft(session_id: str) -> dict[str, Any]:
+    """阶段 2 预留:redo 栈弹一版。"""
+    sess = _ensure_session(session_id)
+    redo = sess.get("redo_stack", [])
+    if not redo:
+        raise HTTPException(status_code=409, detail="无可重做历史")
+    sess["history"].append(copy.deepcopy(sess["draft"]))
+    nxt = redo.pop()
+    sess["draft"] = nxt
+    return {"status": "ok", "session_id": session_id, "redo_size": len(redo)}
 
 
 # ────────────────────────────────────────────────────────────────────────────
